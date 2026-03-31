@@ -27,7 +27,7 @@ enum DebugFileLogger {
     private static func rotateIfNeeded() {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: logURL.path),
               let size = attrs[.size] as? NSNumber,
-              size.intValue > 256 * 1024
+              size.intValue > LoggingConstants.maxLogFileSize
         else { return }
 
         try? FileManager.default.removeItem(at: logURL)
@@ -44,7 +44,7 @@ enum DebugFileLogger {
         } else {
             try? entry.write(to: logURL, options: .atomic)
             try? FileManager.default.setAttributes(
-                [.posixPermissions: 0o600],
+                [.posixPermissions: SecurityConstants.credentialFilePermissions],
                 ofItemAtPath: logURL.path
             )
         }

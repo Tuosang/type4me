@@ -10,7 +10,7 @@ actor ClaudeChatClient: LLMClient {
         guard let url = URL(string: baseURL) else { return }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.timeoutInterval = 5
+        request.timeoutInterval = TimingConstants.warmUpTimeoutSeconds
         _ = try? await URLSession.shared.data(for: request)
         logger.info("Claude connection pre-warmed to \(baseURL)")
     }
@@ -30,7 +30,7 @@ actor ClaudeChatClient: LLMClient {
         request.setValue(config.apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 30
+        request.timeoutInterval = TimingConstants.llmTimeoutSeconds
 
         let body = ClaudeRequest(
             model: config.model,
@@ -48,8 +48,11 @@ actor ClaudeChatClient: LLMClient {
             throw LLMError.requestFailed(0)
         }
         guard http.statusCode == 200 else {
-            logger.error("Claude HTTP \(http.statusCode)")
-            throw LLMError.requestFailed(http.statusCode)
+            var errorBody = ""
+            for try await line in bytes.lines { errorBody += line }
+            let message = Self.extractErrorMessage(from: errorBody) ?? "HTTP \(http.statusCode)"
+            logger.error("Claude HTTP \(http.statusCode): \(message)")
+            throw LLMError.serverError(statusCode: http.statusCode, message: message)
         }
 
         // Parse SSE stream (Anthropic format)
@@ -76,6 +79,24 @@ actor ClaudeChatClient: LLMClient {
         logger.info("Claude result: \(result.count) chars")
 
         return result.strippingThinkTags()
+    }
+
+    /// Try to extract a human-readable error message from a JSON error response body.
+    private static func extractErrorMessage(from body: String) -> String? {
+        guard let data = body.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+
+        // Anthropic-style: {"error": {"message": "..."}}
+        if let errorObj = json["error"] as? [String: Any],
+           let msg = errorObj["message"] as? String, !msg.isEmpty {
+            return msg
+        }
+        // Flat: {"message": "..."}
+        if let msg = json["message"] as? String, !msg.isEmpty {
+            return msg
+        }
+        return nil
     }
 }
 
