@@ -100,4 +100,65 @@ final class HistoryStoreTests: XCTestCase {
 
         await fulfillment(of: [notification], timeout: 1.0)
     }
+
+    func testCountWithNoRecords() async {
+        let count = await store.count()
+        XCTAssertEqual(count, 0)
+    }
+
+    func testCountAfterInserts() async {
+        for i in 0..<5 {
+            await store.insert(HistoryRecord(
+                id: "\(i)", createdAt: Date(), durationSeconds: 1,
+                rawText: "text", processingMode: nil, processedText: nil,
+                finalText: "text", status: "completed", characterCount: 4
+            ))
+        }
+        let count = await store.count()
+        XCTAssertEqual(count, 5)
+    }
+
+    func testFetchAllWithLimit() async {
+        for i in 0..<5 {
+            await store.insert(HistoryRecord(
+                id: "\(i)", createdAt: Date(timeIntervalSinceNow: Double(-i)),
+                durationSeconds: 1,
+                rawText: "text\(i)", processingMode: nil, processedText: nil,
+                finalText: "text\(i)", status: "completed", characterCount: 5
+            ))
+        }
+        let limited = await store.fetchAll(limit: 3)
+        XCTAssertEqual(limited.count, 3)
+    }
+
+    func testInsertOrReplace_updatesExistingRecord() async {
+        let id = UUID().uuidString
+        let original = HistoryRecord(
+            id: id, createdAt: Date(), durationSeconds: 1.0,
+            rawText: "original", processingMode: nil, processedText: nil,
+            finalText: "original", status: "completed", characterCount: 8
+        )
+        await store.insert(original)
+
+        let updated = HistoryRecord(
+            id: id, createdAt: Date(), durationSeconds: 2.0,
+            rawText: "updated", processingMode: nil, processedText: nil,
+            finalText: "updated", status: "completed", characterCount: 7
+        )
+        await store.insert(updated)
+
+        let all = await store.fetchAll()
+        XCTAssertEqual(all.count, 1)
+        XCTAssertEqual(all.first?.rawText, "updated")
+    }
+
+    func testInvalidPathGracefullyHandlesOperations() async {
+        // Opening a store with an invalid path should not crash;
+        // operations should silently return empty/default values.
+        let badStore = HistoryStore(path: "/nonexistent/path/test.db")
+        let all = await badStore.fetchAll()
+        XCTAssertTrue(all.isEmpty)
+        let count = await badStore.count()
+        XCTAssertEqual(count, 0)
+    }
 }

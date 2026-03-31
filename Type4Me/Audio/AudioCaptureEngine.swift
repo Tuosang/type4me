@@ -21,14 +21,14 @@ final class AudioCaptureEngine: NSObject, @unchecked Sendable, AVCaptureAudioDat
 
     // MARK: - Static properties
 
-    static let sampleRate: Double = 16000
+    static let sampleRate: Double = AudioConstants.sampleRate
     static let channels: AVAudioChannelCount = 1
     static let chunkDurationMs: Int = 200
-    static let samplesPerChunk: Int = 3200
-    static let chunkByteSize: Int = 6400
+    static let samplesPerChunk: Int = AudioConstants.samplesPerChunk
+    static let chunkByteSize: Int = AudioConstants.bytesPerChunk
     static let targetFormat: AVAudioFormat = AVAudioFormat(
         commonFormat: .pcmFormatInt16,
-        sampleRate: 16000,
+        sampleRate: AudioConstants.sampleRate,
         channels: 1,
         interleaved: true
     )!

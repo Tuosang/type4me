@@ -15,7 +15,7 @@ actor DoubaoChatClient: LLMClient {
         guard let url = URL(string: baseURL) else { return }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.timeoutInterval = 5
+        request.timeoutInterval = TimingConstants.warmUpTimeoutSeconds
         _ = try? await URLSession.shared.data(for: request)
         logger.info("LLM connection pre-warmed to \(baseURL)")
     }
@@ -35,7 +35,7 @@ actor DoubaoChatClient: LLMClient {
         request.httpMethod = "POST"
         request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 30
+        request.timeoutInterval = TimingConstants.llmTimeoutSeconds
 
         let body = ChatRequest(
             model: config.model,
@@ -52,8 +52,11 @@ actor DoubaoChatClient: LLMClient {
             throw LLMError.requestFailed(0)
         }
         guard http.statusCode == 200 else {
-            logger.error("LLM HTTP \(http.statusCode)")
-            throw LLMError.requestFailed(http.statusCode)
+            var errorBody = ""
+            for try await line in bytes.lines { errorBody += line }
+            let message = Self.extractErrorMessage(from: errorBody) ?? "HTTP \(http.statusCode)"
+            logger.error("LLM HTTP \(http.statusCode): \(message)")
+            throw LLMError.serverError(statusCode: http.statusCode, message: message)
         }
 
         // Parse SSE stream
@@ -81,6 +84,24 @@ actor DoubaoChatClient: LLMClient {
         logger.info("LLM result: \(result.count) chars")
 
         return result.strippingThinkTags()
+    }
+
+    /// Try to extract a human-readable error message from a JSON error response body.
+    private static func extractErrorMessage(from body: String) -> String? {
+        guard let data = body.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+
+        // OpenAI-style: {"error": {"message": "..."}}
+        if let errorObj = json["error"] as? [String: Any],
+           let msg = errorObj["message"] as? String, !msg.isEmpty {
+            return msg
+        }
+        // Flat: {"message": "..."}
+        if let msg = json["message"] as? String, !msg.isEmpty {
+            return msg
+        }
+        return nil
     }
 }
 
@@ -114,7 +135,19 @@ struct ChunkDelta: Decodable, Sendable {
     let content: String?
 }
 
-enum LLMError: Error {
+enum LLMError: Error, LocalizedError {
     case invalidURL
     case requestFailed(Int)
+    case serverError(statusCode: Int, message: String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL:
+            return "Invalid LLM endpoint URL"
+        case .requestFailed(let code):
+            return "LLM request failed with HTTP \(code)"
+        case .serverError(let code, let message):
+            return "LLM HTTP \(code): \(message)"
+        }
+    }
 }

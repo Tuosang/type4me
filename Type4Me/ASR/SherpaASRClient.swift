@@ -49,7 +49,7 @@ actor SherpaASRClient: SpeechRecognizer {
 
     /// Samples to skip at start to avoid start-sound interference.
     /// 200ms delay + 150ms tone + 50ms margin = 400ms × 16 samples/ms = 6400 samples.
-    private let skipInitialSamples = 6400
+    private let skipInitialSamples = AudioConstants.skipInitialSamples
     private var samplesSkipped: Int = 0
 
     var events: AsyncStream<RecognitionEvent> {

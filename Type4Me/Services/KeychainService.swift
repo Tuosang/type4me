@@ -12,9 +12,11 @@ enum KeychainService {
     // MARK: - Core read/write (now supports nested objects)
 
     private static func loadAll() -> [String: Any] {
+        let path = credentialsURL.path
         guard let data = try? Data(contentsOf: credentialsURL),
               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [:] }
+        validateFilePermissions(path: path)
         return dict
     }
 
@@ -22,9 +24,28 @@ enum KeychainService {
         let data = try JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys])
         try data.write(to: credentialsURL, options: .atomic)
         try FileManager.default.setAttributes(
-            [.posixPermissions: 0o600],
+            [.posixPermissions: SecurityConstants.credentialFilePermissions],
             ofItemAtPath: credentialsURL.path
         )
+    }
+
+    /// Verify that the credentials file has the expected restrictive permissions.
+    /// If permissions have been changed (e.g., by another tool), log a warning and repair them.
+    private static func validateFilePermissions(path: String) {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+              let current = attrs[.posixPermissions] as? Int
+        else { return }
+
+        if current != SecurityConstants.credentialFilePermissions {
+            NSLog(
+                "[KeychainService] WARNING: credentials.json permissions were 0o%o, expected 0o%o — repairing",
+                current, SecurityConstants.credentialFilePermissions
+            )
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: SecurityConstants.credentialFilePermissions],
+                ofItemAtPath: path
+            )
+        }
     }
 
     // MARK: - Scalar key-value (for LLM keys and misc)

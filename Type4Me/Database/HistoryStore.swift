@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import os
 
 extension Notification.Name {
     static let historyStoreDidChange = Notification.Name("Type4Me.historyStoreDidChange")
@@ -7,6 +8,7 @@ extension Notification.Name {
 
 actor HistoryStore {
 
+    private let logger = Logger(subsystem: "com.type4me.db", category: "HistoryStore")
     private var db: OpaquePointer?
 
     init(path: String? = nil) {
@@ -52,7 +54,10 @@ actor HistoryStore {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
         """
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            logger.error("insert: sqlite3_prepare_v2 failed — \(String(cString: sqlite3_errmsg(self.db)), privacy: .public)")
+            return
+        }
         defer { sqlite3_finalize(stmt) }
 
         let iso = ISO8601DateFormatter()
@@ -82,7 +87,10 @@ actor HistoryStore {
             sql = "SELECT * FROM recognition_history ORDER BY created_at DESC;"
         }
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            logger.error("fetchAll: sqlite3_prepare_v2 failed — \(String(cString: sqlite3_errmsg(self.db)), privacy: .public)")
+            return []
+        }
         defer { sqlite3_finalize(stmt) }
 
         let iso = ISO8601DateFormatter()
@@ -111,7 +119,10 @@ actor HistoryStore {
         }
         sql += ";"
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return 0 }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            logger.error("count: sqlite3_prepare_v2 failed — \(String(cString: sqlite3_errmsg(self.db)), privacy: .public)")
+            return 0
+        }
         defer { sqlite3_finalize(stmt) }
         return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int(stmt, 0)) : 0
     }
@@ -119,7 +130,10 @@ actor HistoryStore {
     func delete(id: String) {
         let sql = "DELETE FROM recognition_history WHERE id = ?;"
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            logger.error("delete: sqlite3_prepare_v2 failed — \(String(cString: sqlite3_errmsg(self.db)), privacy: .public)")
+            return
+        }
         defer { sqlite3_finalize(stmt) }
         bind(stmt, 1, id)
         if sqlite3_step(stmt) == SQLITE_DONE {
